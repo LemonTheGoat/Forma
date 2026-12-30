@@ -1,0 +1,178 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --accent: #e11d2e;
+  --accent-rgb: 225, 29, 46;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  background-color: #0a0b0e;
+  color: #f3f2ee;
+}
+
+body {
+  margin: 0;
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  font-weight: 300;
+  background-color: #0a0b0e;
+  overflow-x: hidden;
+  letter-spacing: -0.01em;
+}
+
+/* Precision Architectural Dot-Matrix & Drafting Grid */
+.bg-dot-matrix {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.095) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+.bg-tech-grid {
+  background-size: 56px 56px;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.032) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.032) 1px, transparent 1px);
+}
+
+/* Artistic Chamfered Polygons — Zero Rounded Corners */
+.chamfer-cut {
+  clip-path: polygon(
+    12px 0,
+    100% 0,
+    100% calc(100% - 12px),
+    calc(100% - 12px) 100%,
+    0 100%,
+    0 12px
+  );
+}
+
+.chamfer-sm {
+  clip-path: polygon(
+    6px 0,
+    100% 0,
+    100% calc(100% - 6px),
+    calc(100% - 6px) 100%,
+    0 100%,
+    0 6px
+  );
+}
+
+.chamfer-diag {
+  clip-path: polygon(
+    0 0,
+    calc(100% - 10px) 0,
+    100% 10px,
+    100% 100%,
+    10px 100%,
+    0 calc(100% - 10px)
+  );
+}
+
+.editorial-hairline {
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.07) 65%,
+    transparent 100%
+  );
+}
+
+.editorial-hairline-center {
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.2) 50%,
+    transparent 100%
+  );
+}
+
+/* Precision Vernier Blade Range Sliders (Zero Rounded Corners) */
+input[type='range'].industrial-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type='range'].industrial-slider::-webkit-slider-runnable-track {
+  height: 1px;
+  border-radius: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(var(--accent-rgb), 0.75) 0%,
+    rgba(255, 255, 255, 0.2) 100%
+  );
+}
+
+input[type='range'].industrial-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 16px;
+  width: 6px;
+  border-radius: 0;
+  background: var(--accent);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  margin-top: -7.5px;
+  box-shadow: 0 0 14px rgba(var(--accent-rgb), 0.7);
+  transition: transform 0.15s ease, background-color 0.15s ease;
+}
+
+input[type='range'].industrial-slider::-webkit-slider-thumb:hover {
+  transform: scaleY(1.25);
+  background: #ffffff;
+}
+
+/* Architectural Square Scrollbar */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: #0a0b0e;
+}
+::-webkit-scrollbar-thumb {
+  background: #252932;
+  border-radius: 0;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--accent);
+}
+
+@keyframes pulse-ring {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+
+.animate-pulse-ring {
+  animation: pulse-ring 1.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+@keyframes eq-dance {
+  0%, 100% {
+    transform: scaleY(0.32);
+  }
+  45% {
+    transform: scaleY(1);
+  }
+  75% {
+    transform: scaleY(0.58);
+  }
+}
+
+.animate-eq-bar {
+  transform-origin: bottom;
+  animation: eq-dance 0.62s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
