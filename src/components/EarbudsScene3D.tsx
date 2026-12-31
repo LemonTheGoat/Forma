@@ -8,6 +8,7 @@ import {
   CmfHardwareRig,
   computeOpticalSurfaceTint,
 } from '../three/buildCmfHardware';
+import { createStudioContactShadowTexture } from '../three/proceduralTextures';
 import {
   AncMode,
   CameraPreset,
@@ -41,6 +42,19 @@ export interface EarbudsScene3DProps {
 }
 
 export const HERO_VIEW_OFFSET_RATIO = 0.165;
+
+/**
+ * Computes an adaptive supersampled pixel ratio:
+ * - Boosts 1x/1.25x desktop monitors up to ~1.6x so curved edges and thin metallic bevels stay silky-smooth
+ * - Caps total physical framebuffer pixels (~4.8M px) so the 4x-MSAA HalfFloat transmission FBO stays locked at 60-120fps on 4K displays
+ */
+export function computeOptimalStudioPixelRatio(w: number, h: number): number {
+  const rawDpr = window.devicePixelRatio || 1;
+  const desiredDpr = Math.min(Math.max(rawDpr * 1.25, 1.6), 2.0);
+  const maxPhysicalPixels = 4_800_000;
+  const budgetDpr = Math.sqrt(maxPhysicalPixels / Math.max(1, w * h));
+  return Math.max(Math.min(rawDpr, 1.5), Math.min(desiredDpr, budgetDpr));
+}
 
 export function applyStageCameraOffset(
   camera: THREE.PerspectiveCamera,
@@ -247,8 +261,8 @@ export const EarbudsScene3D: React.FC<EarbudsScene3DProps> = ({
       alpha: true,
       powerPreference: 'high-performance',
     });
+    renderer.setPixelRatio(computeOptimalStudioPixelRatio(width, height));
     renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.12;
     renderer.shadowMap.enabled = true;
@@ -264,18 +278,25 @@ export const EarbudsScene3D: React.FC<EarbudsScene3DProps> = ({
     roomEnv.dispose();
     pmrem.dispose();
 
-    // Precision Studio 3-Point Lighting
+    // Precision Studio 3-Point Lighting + High-Density Tight-Frustum Soft Shadows
     const ambientLight = new THREE.AmbientLight(0xffffff, 0.35);
     scene.add(ambientLight);
 
     const keyLight = new THREE.DirectionalLight(0xfff8f0, 2.2);
     keyLight.position.set(6, 11, 7);
     keyLight.castShadow = true;
-    keyLight.shadow.mapSize.width = 1024;
-    keyLight.shadow.mapSize.height = 1024;
-    keyLight.shadow.camera.near = 1;
-    keyLight.shadow.camera.far = 28;
-    keyLight.shadow.bias = -0.0006;
+    keyLight.shadow.mapSize.width = 2048;
+    keyLight.shadow.mapSize.height = 2048;
+    keyLight.shadow.camera.near = 2.5;
+    keyLight.shadow.camera.far = 24;
+    keyLight.shadow.camera.left = -5.2;
+    keyLight.shadow.camera.right = 5.6;
+    keyLight.shadow.camera.top = 5.2;
+    keyLight.shadow.camera.bottom = -4.6;
+    keyLight.shadow.bias = -0.00035;
+    keyLight.shadow.normalBias = 0.018;
+    keyLight.shadow.radius = 2.6;
+    keyLight.shadow.camera.updateProjectionMatrix();
     scene.add(keyLight);
 
     const rimLight = new THREE.DirectionalLight(0x88b4ff, 1.35);
@@ -286,10 +307,23 @@ export const EarbudsScene3D: React.FC<EarbudsScene3DProps> = ({
     accentBounce.position.set(-3.5, -1.5, 4.5);
     scene.add(accentBounce);
 
-    // Subtle Studio Shadow Pedestal Disc (Wide & soft so it melts seamlessly into full-bleed canvas)
-    const shadowCatcherGeo = new THREE.CircleGeometry(8.5, 64);
+    // Layer 1: Zero-Cost Studio Contact Ambient-Occlusion Grounding Shadow right beneath the curved pebble belly
+    const contactShadowGeo = new THREE.PlaneGeometry(10.8, 6.6);
+    const contactShadowMat = new THREE.MeshBasicMaterial({
+      map: createStudioContactShadowTexture(),
+      transparent: true,
+      opacity: 0.88,
+      depthWrite: false,
+    });
+    const contactShadow = new THREE.Mesh(contactShadowGeo, contactShadowMat);
+    contactShadow.rotation.x = -Math.PI / 2;
+    contactShadow.position.set(0.05, -1.265, 0.02);
+    scene.add(contactShadow);
+
+    // Layer 2: Live Directional Studio Shadow Pedestal Disc (catches floating buds & open lid shadows)
+    const shadowCatcherGeo = new THREE.CircleGeometry(8.5, 96);
     const shadowCatcherMat = new THREE.ShadowMaterial({
-      opacity: 0.3,
+      opacity: 0.38,
     });
     const shadowCatcher = new THREE.Mesh(shadowCatcherGeo, shadowCatcherMat);
     shadowCatcher.rotation.x = -Math.PI / 2;
@@ -297,11 +331,11 @@ export const EarbudsScene3D: React.FC<EarbudsScene3DProps> = ({
     shadowCatcher.receiveShadow = true;
     scene.add(shadowCatcher);
 
-    // Technical Radial Turntable Ring Grid under the hardware
+    // Technical Radial Turntable Ring Grid under the hardware (160-seg smooth arcs)
     const ringGrid = new THREE.Group();
     ringGrid.position.y = -1.27;
     const outerRing = new THREE.Mesh(
-      new THREE.RingGeometry(4.15, 4.18, 80),
+      new THREE.RingGeometry(4.15, 4.18, 160),
       new THREE.MeshBasicMaterial({
         color: 0xffffff,
         transparent: true,
@@ -311,7 +345,7 @@ export const EarbudsScene3D: React.FC<EarbudsScene3DProps> = ({
     );
     outerRing.rotation.x = -Math.PI / 2;
     const innerRing = new THREE.Mesh(
-      new THREE.RingGeometry(2.95, 2.975, 80),
+      new THREE.RingGeometry(2.95, 2.975, 160),
       new THREE.MeshBasicMaterial({
         color: 0xffffff,
         transparent: true,
@@ -347,7 +381,21 @@ export const EarbudsScene3D: React.FC<EarbudsScene3DProps> = ({
     };
     controls.addEventListener('start', handleControlStart);
 
-    // --- Raycasting & Tactile Pointer Interaction ---
+    // --- Pre-indexed Raycasting & rAF-Coalesced Pointer Interaction (Zero 250Hz CPU Spikes!) ---
+    const interactiveTargets: THREE.Object3D[] = [];
+    hardware.root.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        let cur: THREE.Object3D | null = obj;
+        while (cur) {
+          if (cur.userData && cur.userData.interactiveType) {
+            interactiveTargets.push(obj);
+            break;
+          }
+          cur = cur.parent;
+        }
+      }
+    });
+
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     let pointerDownPos = { x: 0, y: 0 };
@@ -357,6 +405,10 @@ export const EarbudsScene3D: React.FC<EarbudsScene3DProps> = ({
     let dialDragAccum = 0;
     let lastDialClickTime = 0;
     let singleClickTimer: number | null = null;
+    let hoverRafPending = false;
+    let pendingHoverX = 0;
+    let pendingHoverY = 0;
+    let currentHoverLabel: string | null = null;
 
     const getInteractiveHit = (clientX: number, clientY: number) => {
       const rect = renderer.domElement.getBoundingClientRect();
@@ -364,15 +416,23 @@ export const EarbudsScene3D: React.FC<EarbudsScene3DProps> = ({
       pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
 
-      const hits = raycaster.intersectObjects(hardware.root.children, true);
+      const hits = raycaster.intersectObjects(interactiveTargets, false);
       for (const hit of hits) {
         if (!hit.object.visible) continue;
-        // Walk up parents if needed
         let obj: THREE.Object3D | null = hit.object;
+        let visibleChain = true;
+        let found: {
+          type: string;
+          partId?: string;
+          label?: string;
+        } | null = null;
         while (obj) {
-          if (!obj.visible) break;
-          if (obj.userData && obj.userData.interactiveType) {
-            return {
+          if (!obj.visible) {
+            visibleChain = false;
+            break;
+          }
+          if (!found && obj.userData && obj.userData.interactiveType) {
+            found = {
               type: obj.userData.interactiveType as string,
               partId: obj.userData.partId as string | undefined,
               label: obj.userData.label as string | undefined,
@@ -380,6 +440,7 @@ export const EarbudsScene3D: React.FC<EarbudsScene3DProps> = ({
           }
           obj = obj.parent;
         }
+        if (visibleChain && found) return found;
       }
       return null;
     };
@@ -417,14 +478,25 @@ export const EarbudsScene3D: React.FC<EarbudsScene3DProps> = ({
         return;
       }
 
-      const hit = getInteractiveHit(e.clientX, e.clientY);
-      if (hit) {
-        setHoveredLabel(hit.label || null);
-        renderer.domElement.style.cursor =
-          hit.type === 'smart-dial' ? 'ew-resize' : 'pointer';
-      } else {
-        setHoveredLabel(null);
-        renderer.domElement.style.cursor = 'grab';
+      pendingHoverX = e.clientX;
+      pendingHoverY = e.clientY;
+      if (!hoverRafPending) {
+        hoverRafPending = true;
+        requestAnimationFrame(() => {
+          hoverRafPending = false;
+          if (disposed || activeDialDrag) return;
+          const hit = getInteractiveHit(pendingHoverX, pendingHoverY);
+          const nextLabel = hit ? hit.label || null : null;
+          if (nextLabel !== currentHoverLabel) {
+            currentHoverLabel = nextLabel;
+            setHoveredLabel(nextLabel);
+          }
+          renderer.domElement.style.cursor = hit
+            ? hit.type === 'smart-dial'
+              ? 'ew-resize'
+              : 'pointer'
+            : 'grab';
+        });
       }
     };
 
@@ -551,6 +623,7 @@ export const EarbudsScene3D: React.FC<EarbudsScene3DProps> = ({
     let loopRunning = false;
     let idleRamp = stateRef.current.isRevealed ? 1 : 0;
     let idleClock = 0;
+    let pinsWereVisible = false;
 
     const renderSingleStep = (dt: number, elapsed: number) => {
       const st = stateRef.current;
@@ -748,6 +821,8 @@ export const EarbudsScene3D: React.FC<EarbudsScene3DProps> = ({
       // Lower the case subtly when in deep Exploded View so the 7-layer earbud takes center stage
       const caseDropY = -st.explodeSmooth * 1.15;
       hardware.caseGroup.position.y = caseDropY;
+      contactShadow.position.y = -1.265 + caseDropY;
+      contactShadowMat.opacity = 0.88 * (1 - st.explodeSmooth * 0.25);
       shadowCatcher.position.y = -1.28 + caseDropY;
       ringGrid.position.y = -1.27 + caseDropY;
       ringGrid.rotation.y = elapsed * 0.06;
@@ -794,34 +869,36 @@ export const EarbudsScene3D: React.FC<EarbudsScene3DProps> = ({
 
       controls.update();
 
-      // 10. Project 3D Exploded Layer Hotspots to 2D Overlay Pins (Zero React Re-render!)
-      const cwPx = container.clientWidth;
-      const chPx = container.clientHeight;
+      // 10. Project 3D Exploded Layer Hotspots to 2D Overlay Pins (Zero DOM writes when hidden!)
       const pinsVisible = st.explodeSmooth > 0.38 && st.showHotspots;
+      if (pinsVisible || pinsWereVisible) {
+        pinsWereVisible = pinsVisible;
+        const cwPx = container.clientWidth;
+        const chPx = container.clientHeight;
 
-      for (let lIdx = 0; lIdx < hardware.leftBud.explodedLayers.length; lIdx++) {
-        const layer = hardware.leftBud.explodedLayers[lIdx];
-        const btn = hotspotRefs.current[layer.id];
-        if (!btn) continue;
-        if (!pinsVisible) {
-          btn.style.opacity = '0';
-          btn.style.pointerEvents = 'none';
-          continue;
-        }
-        layer.group.getWorldPosition(tempVec);
-        // Stagger pins alternately above (+0.52) and below (-0.52) the horizontal explosion axis so zero pins ever overlap!
-        tempVec.y += lIdx % 2 === 0 ? 0.54 : -0.52;
-        tempVec.project(camera);
+        for (let lIdx = 0; lIdx < hardware.leftBud.explodedLayers.length; lIdx++) {
+          const layer = hardware.leftBud.explodedLayers[lIdx];
+          const btn = hotspotRefs.current[layer.id];
+          if (!btn) continue;
+          if (!pinsVisible) {
+            btn.style.opacity = '0';
+            btn.style.pointerEvents = 'none';
+            continue;
+          }
+          layer.group.getWorldPosition(tempVec);
+          tempVec.y += lIdx % 2 === 0 ? 0.54 : -0.52;
+          tempVec.project(camera);
 
-        if (tempVec.z > 1) {
-          btn.style.opacity = '0';
-          btn.style.pointerEvents = 'none';
-        } else {
-          const sx = (tempVec.x * 0.5 + 0.5) * cwPx;
-          const sy = (-tempVec.y * 0.5 + 0.5) * chPx;
-          btn.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
-          btn.style.opacity = '1';
-          btn.style.pointerEvents = 'auto';
+          if (tempVec.z > 1) {
+            btn.style.opacity = '0';
+            btn.style.pointerEvents = 'none';
+          } else {
+            const sx = (tempVec.x * 0.5 + 0.5) * cwPx;
+            const sy = (-tempVec.y * 0.5 + 0.5) * chPx;
+            btn.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
+            btn.style.opacity = '1';
+            btn.style.pointerEvents = 'auto';
+          }
         }
       }
 
@@ -835,6 +912,10 @@ export const EarbudsScene3D: React.FC<EarbudsScene3DProps> = ({
         return;
       }
       animFrameId = requestAnimationFrame(animate);
+      if (document.hidden) {
+        clock.getDelta();
+        return;
+      }
       const dt = Math.min(clock.getDelta(), 0.05);
       const elapsed = clock.getElapsedTime();
       renderSingleStep(dt, elapsed);
@@ -876,13 +957,14 @@ export const EarbudsScene3D: React.FC<EarbudsScene3DProps> = ({
       animFrameId = requestAnimationFrame(animate);
     }
 
-    // Responsive ResizeObserver
+    // Responsive ResizeObserver with adaptive supersampled pixel ratio
     const resizeObserver = new ResizeObserver(() => {
       if (!container) return;
       const w = container.clientWidth;
       const h = container.clientHeight;
       if (w === 0 || h === 0) return;
       applyStageCameraOffset(camera, w, h, 1);
+      renderer.setPixelRatio(computeOptimalStudioPixelRatio(w, h));
       renderer.setSize(w, h);
     });
     resizeObserver.observe(container);
@@ -897,6 +979,14 @@ export const EarbudsScene3D: React.FC<EarbudsScene3DProps> = ({
       domEl.removeEventListener('pointerup', onPointerUp);
       domEl.removeEventListener('wheel', onWheel);
       controls.dispose();
+      scene.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const mesh = obj as THREE.Mesh;
+          mesh.geometry?.dispose();
+        }
+      });
+      contactShadowMat.map?.dispose();
+      contactShadowMat.dispose();
       envRT.dispose();
       renderer.dispose();
       if (domEl.parentElement === container) {

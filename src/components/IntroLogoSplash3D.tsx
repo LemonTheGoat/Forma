@@ -7,10 +7,12 @@ import {
   buildCmfHardware,
   computeOpticalSurfaceTint,
 } from '../three/buildCmfHardware';
+import { createStudioContactShadowTexture } from '../three/proceduralTextures';
 import { COLORWAYS, ColorwayId, EarTipSize } from '../types/product';
 import {
   applyStageCameraOffset,
   CAMERA_TARGETS,
+  computeOptimalStudioPixelRatio,
 } from './EarbudsScene3D';
 
 export type LogoPlayMode = 'gyro' | 'bounce' | 'explode' | 'party';
@@ -181,8 +183,8 @@ export const IntroLogoSplash3D: React.FC<IntroLogoSplash3DProps> = ({
       alpha: true,
       powerPreference: 'high-performance',
     });
+    renderer.setPixelRatio(computeOptimalStudioPixelRatio(cwPx, chPx));
     renderer.setSize(cwPx, chPx);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.2;
     renderer.shadowMap.enabled = true;
@@ -205,11 +207,18 @@ export const IntroLogoSplash3D: React.FC<IntroLogoSplash3DProps> = ({
     const keyLight = new THREE.DirectionalLight(0xfff8f0, 2.5);
     keyLight.position.set(5, 8, 9);
     keyLight.castShadow = true;
-    keyLight.shadow.mapSize.width = 1024;
-    keyLight.shadow.mapSize.height = 1024;
-    keyLight.shadow.camera.near = 1;
-    keyLight.shadow.camera.far = 28;
-    keyLight.shadow.bias = -0.0006;
+    keyLight.shadow.mapSize.width = 2048;
+    keyLight.shadow.mapSize.height = 2048;
+    keyLight.shadow.camera.near = 2.5;
+    keyLight.shadow.camera.far = 24;
+    keyLight.shadow.camera.left = -5.2;
+    keyLight.shadow.camera.right = 5.6;
+    keyLight.shadow.camera.top = 5.2;
+    keyLight.shadow.camera.bottom = -4.6;
+    keyLight.shadow.bias = -0.00035;
+    keyLight.shadow.normalBias = 0.018;
+    keyLight.shadow.radius = 2.6;
+    keyLight.shadow.camera.updateProjectionMatrix();
     scene.add(keyLight);
 
     const accentPoint = new THREE.PointLight(0xe11d2e, 4.0, 22);
@@ -231,9 +240,24 @@ export const IntroLogoSplash3D: React.FC<IntroLogoSplash3DProps> = ({
     hardware.root.visible = false;
     scene.add(hardware.root);
 
+    const contactShadowMat = new THREE.MeshBasicMaterial({
+      map: createStudioContactShadowTexture(),
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const contactShadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(10.8, 6.6),
+      contactShadowMat
+    );
+    contactShadow.rotation.x = -Math.PI / 2;
+    contactShadow.position.set(0.05, -1.265, 0.02);
+    contactShadow.visible = false;
+    scene.add(contactShadow);
+
     const shadowCatcherMat = new THREE.ShadowMaterial({ opacity: 0 });
     const shadowCatcher = new THREE.Mesh(
-      new THREE.CircleGeometry(8.5, 64),
+      new THREE.CircleGeometry(8.5, 96),
       shadowCatcherMat
     );
     shadowCatcher.rotation.x = -Math.PI / 2;
@@ -251,7 +275,7 @@ export const IntroLogoSplash3D: React.FC<IntroLogoSplash3DProps> = ({
       side: THREE.DoubleSide,
     });
     const outerGridRing = new THREE.Mesh(
-      new THREE.RingGeometry(4.15, 4.18, 80),
+      new THREE.RingGeometry(4.15, 4.18, 160),
       outerGridMat
     );
     outerGridRing.rotation.x = -Math.PI / 2;
@@ -262,7 +286,7 @@ export const IntroLogoSplash3D: React.FC<IntroLogoSplash3DProps> = ({
       side: THREE.DoubleSide,
     });
     const innerGridRing = new THREE.Mesh(
-      new THREE.RingGeometry(2.95, 2.975, 80),
+      new THREE.RingGeometry(2.95, 2.975, 160),
       innerGridMat
     );
     innerGridRing.rotation.x = -Math.PI / 2;
@@ -909,6 +933,10 @@ export const IntroLogoSplash3D: React.FC<IntroLogoSplash3DProps> = ({
 
     const animate = () => {
       rafId = requestAnimationFrame(animate);
+      if (document.hidden && !liveRef.current.isLaunching) {
+        clock.getDelta();
+        return;
+      }
       const dt = Math.min(clock.getDelta(), 0.05);
       const t = clock.getElapsedTime();
       const st = liveRef.current;
@@ -1455,11 +1483,13 @@ export const IntroLogoSplash3D: React.FC<IntroLogoSplash3DProps> = ({
               0.22 + pulse + (stage >= 3 ? audioGlow : audioGlow * 0.35);
           });
 
-          // Pedestal Shadow & Technical Turntable Ring Grid fade in smoothly
+          // Pedestal Contact AO Shadow, Directional Shadow & Technical Turntable Ring Grid fade in smoothly
           const floorT = rangeEase(p, 0.48, 0.94);
+          contactShadow.visible = floorT > 0.01;
           shadowCatcher.visible = floorT > 0.01;
           ringGrid.visible = floorT > 0.01;
-          shadowCatcherMat.opacity = 0.3 * floorT;
+          contactShadowMat.opacity = 0.88 * floorT;
+          shadowCatcherMat.opacity = 0.38 * floorT;
           outerGridMat.opacity = 0.055 * floorT;
           innerGridMat.opacity = 0.04 * floorT;
         }
@@ -1519,6 +1549,7 @@ export const IntroLogoSplash3D: React.FC<IntroLogoSplash3DProps> = ({
         ? rangeEase(morphProgress, 0.03, 0.97)
         : 0;
       applyStageCameraOffset(camera, nw, nh, camBlend);
+      renderer.setPixelRatio(computeOptimalStudioPixelRatio(nw, nh));
       renderer.setSize(nw, nh);
     });
     ro.observe(container);
@@ -1529,6 +1560,13 @@ export const IntroLogoSplash3D: React.FC<IntroLogoSplash3DProps> = ({
       domEl.removeEventListener('pointerdown', onPointerDown);
       domEl.removeEventListener('pointermove', onPointerMove);
       domEl.removeEventListener('pointerup', onPointerUp);
+      scene.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          (obj as THREE.Mesh).geometry?.dispose();
+        }
+      });
+      contactShadowMat.map?.dispose();
+      contactShadowMat.dispose();
       forceMoteGeo.dispose();
       forceMoteAccentMat.dispose();
       forceMoteWhiteMat.dispose();
