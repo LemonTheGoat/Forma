@@ -34,7 +34,7 @@ export function App() {
   const [studioStage, setStudioStage] = useState<StudioStage>('intro');
 
   // Master Product & 3D Studio State
-  const [colorwayId, setColorwayId] = useState<ColorwayId>('orange');
+  const [colorwayId, setColorwayId] = useState<ColorwayId>('chalk');
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>('hero');
   const [caseOpen, setCaseOpen] = useState<boolean>(true);
   const [budsFloating, setBudsFloating] = useState<boolean>(true);
@@ -68,8 +68,8 @@ export function App() {
   const [cartOpen, setCartOpen] = useState<boolean>(false);
   const [cartItems, setCartItems] = useState<CartItem[]>([
     {
-      id: 'initial-orange',
-      colorway: 'orange',
+      id: 'initial-chalk',
+      colorway: 'chalk',
       tipSize: 'M',
       includeLanyard: true,
       engraving: 'FORMA 02',

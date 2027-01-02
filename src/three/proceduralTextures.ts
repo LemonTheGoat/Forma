@@ -6,6 +6,13 @@ export interface AcousticFoamTextureSet {
   roughnessMap: THREE.CanvasTexture;
 }
 
+export interface CyberPbrTextureSet {
+  albedoMap: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+  emissiveMap?: THREE.CanvasTexture;
+}
+
 /**
  * Fast bitwise integer hash (zero Math.sin overhead — ~18x faster procedural boot!).
  */
@@ -87,6 +94,22 @@ let cachedSpunMetalCanvas: HTMLCanvasElement | null = null;
 let cachedPcbCanvas: HTMLCanvasElement | null = null;
 let cachedMeshCanvas: HTMLCanvasElement | null = null;
 let cachedContactShadowCanvas: HTMLCanvasElement | null = null;
+let cachedSoftDimpleCanvases: {
+  albedo: HTMLCanvasElement;
+  normal: HTMLCanvasElement;
+  rough: HTMLCanvasElement;
+} | null = null;
+let cachedSynthRibCanvases: {
+  albedo: HTMLCanvasElement;
+  normal: HTMLCanvasElement;
+  rough: HTMLCanvasElement;
+} | null = null;
+let cachedPixelMatrixCanvases: {
+  albedo: HTMLCanvasElement;
+  normal: HTMLCanvasElement;
+  rough: HTMLCanvasElement;
+  emissive: HTMLCanvasElement;
+} | null = null;
 
 /**
  * High-resolution seamless micro-cellular open-cell acoustic EVA / memory-foam texture set:
@@ -598,12 +621,45 @@ export function createStemBrandingTexture(
   ctx.fillStyle = textColor;
   ctx.globalAlpha = 0.92;
 
-  ctx.fillRect(176, 364, 36, 244);
-  ctx.fillRect(228, 364, 112, 36);
-  ctx.fillRect(228, 468, 76, 32);
+  ctx.lineJoin = 'round';
+  // Playful 45°-slanted cyber-keycap vertical spine
   ctx.beginPath();
-  ctx.arc(308, 578, 24, 0, Math.PI * 2);
+  ctx.moveTo(174, 386);
+  ctx.lineTo(194, 366);
+  ctx.lineTo(212, 366);
+  ctx.lineTo(212, 606);
+  ctx.lineTo(194, 606);
+  ctx.lineTo(174, 586);
+  ctx.closePath();
   ctx.fill();
+
+  // Swept cyber-pop top bar
+  ctx.beginPath();
+  ctx.moveTo(230, 366);
+  ctx.lineTo(352, 366);
+  ctx.lineTo(324, 400);
+  ctx.lineTo(230, 400);
+  ctx.closePath();
+  ctx.fill();
+
+  // Angled mid keycap bar
+  ctx.beginPath();
+  ctx.moveTo(230, 466);
+  ctx.lineTo(296, 466);
+  ctx.lineTo(314, 483);
+  ctx.lineTo(296, 500);
+  ctx.lineTo(230, 500);
+  ctx.closePath();
+  ctx.fill();
+
+  // Holo-ringed bass orb
+  ctx.beginPath();
+  ctx.arc(308, 578, 20, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(308, 578, 29, 0, Math.PI * 2);
+  ctx.stroke();
 
   ctx.globalAlpha = 0.26;
   ctx.fillRect(192, 756, 128, 3);
@@ -678,4 +734,384 @@ export function createCaseLidBrandingTexture(
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
   return tex;
+}
+
+function bakeSobelNormalCanvas(
+  heightField: Float32Array,
+  size: number,
+  strength: number
+): HTMLCanvasElement {
+  const normalCanvas = document.createElement('canvas');
+  normalCanvas.width = size;
+  normalCanvas.height = size;
+  const ctx = normalCanvas.getContext('2d')!;
+  const img = ctx.createImageData(size, size);
+
+  const sample = (px: number, py: number): number => {
+    const wx = ((px % size) + size) % size;
+    const wy = ((py % size) + size) % size;
+    return heightField[wy * size + wx];
+  };
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const tl = sample(x - 1, y - 1);
+      const t = sample(x, y - 1);
+      const tr = sample(x + 1, y - 1);
+      const l = sample(x - 1, y);
+      const r = sample(x + 1, y);
+      const bl = sample(x - 1, y + 1);
+      const b = sample(x, y + 1);
+      const br = sample(x + 1, y + 1);
+
+      const dX = (tr + 2 * r + br - (tl + 2 * l + bl)) * strength;
+      const dY = (bl + 2 * b + br - (tl + 2 * t + tr)) * strength;
+
+      let nx = -dX;
+      let ny = -dY;
+      let nz = 1.0;
+      const inv = 1.0 / Math.hypot(nx, ny, nz);
+      nx *= inv;
+      ny *= inv;
+      nz *= inv;
+
+      const i4 = (y * size + x) * 4;
+      img.data[i4] = Math.round((nx * 0.5 + 0.5) * 255);
+      img.data[i4 + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      img.data[i4 + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+      img.data[i4 + 3] = 255;
+    }
+  }
+
+  ctx.putImageData(img, 0, 0);
+  return normalCanvas;
+}
+
+function wrapCyberTex(
+  canvas: HTMLCanvasElement,
+  isColor: boolean,
+  repeatX = 1,
+  repeatY = 1
+): THREE.CanvasTexture {
+  const tex = new THREE.CanvasTexture(canvas);
+  if (isColor) {
+    tex.colorSpace = THREE.SRGBColorSpace;
+  }
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.anisotropy = 8;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  return tex;
+}
+
+/**
+ * Playful Designer-Tech Soft-Touch Micro-Dimple Texture Set (512px cached):
+ * Silky molded soft-touch polycarbonate/ceramic surface with a clean geometric grid
+ * of smooth hemispherical micro-dimples and crisp '+' registration ticks.
+ * Zero grit, zero scratches, zero raw metal noise — pure tactile designer gadget finish!
+ */
+export function createCyberSoftTouchDimpleTextures(
+  repeatX = 1,
+  repeatY = 1
+): CyberPbrTextureSet {
+  if (!cachedSoftDimpleCanvases) {
+    const size = 512;
+    const cells = 16; // 32px per clean tactile dimple cell
+    const cellPx = size / cells;
+    const heightField = new Float32Array(size * size);
+
+    const albedoCanvas = document.createElement('canvas');
+    albedoCanvas.width = size;
+    albedoCanvas.height = size;
+    const aCtx = albedoCanvas.getContext('2d')!;
+    const aImg = aCtx.createImageData(size, size);
+
+    const roughCanvas = document.createElement('canvas');
+    roughCanvas.width = size;
+    roughCanvas.height = size;
+    const rCtx = roughCanvas.getContext('2d')!;
+    const rImg = rCtx.createImageData(size, size);
+
+    for (let y = 0; y < size; y++) {
+      const cy = ((y % cellPx) + 0.5) / cellPx - 0.5;
+      const cellRow = Math.floor(y / cellPx);
+      for (let x = 0; x < size; x++) {
+        const cx = ((x % cellPx) + 0.5) / cellPx - 0.5;
+        const cellCol = Math.floor(x / cellPx);
+        const idx = y * size + x;
+        const i4 = idx * 4;
+
+        const dist = Math.hypot(cx, cy);
+        // Smooth cosine hemispherical micro-dimple (radius 0.27 of cell)
+        const dimpleR = 0.27;
+        let dimple = 0;
+        if (dist < dimpleR) {
+          dimple = 0.5 * (1 + Math.cos((dist / dimpleR) * Math.PI));
+        }
+
+        // Clean architectural micro-grid hairline every 4 cells
+        const onGridX = (cellCol % 4 === 0 && Math.abs(cx + 0.5) < 0.045) ? 1 : 0;
+        const onGridY = (cellRow % 4 === 0 && Math.abs(cy + 0.5) < 0.045) ? 1 : 0;
+        const hairline = Math.max(onGridX, onGridY) * 0.18;
+
+        const h = THREE.MathUtils.clamp(0.82 - dimple * 0.42 - hairline, 0, 1);
+        heightField[idx] = h;
+
+        // Bright, ultra-clean soft-touch albedo (230..255) so colors stay pure, crisp & vibrant!
+        const shade = Math.round(253 - dimple * 22 - hairline * 24);
+        aImg.data[i4] = shade;
+        aImg.data[i4 + 1] = shade;
+        aImg.data[i4 + 2] = Math.min(255, shade + 2);
+        aImg.data[i4 + 3] = 255;
+
+        // Velvety soft-touch matte shell (146 ~ 0.57) with glossy polished micro-dimples (38 ~ 0.15)
+        const rough = Math.round(146 - dimple * 108 - hairline * 35);
+        rImg.data[i4] = rough;
+        rImg.data[i4 + 1] = rough;
+        rImg.data[i4 + 2] = rough;
+        rImg.data[i4 + 3] = 255;
+      }
+    }
+
+    aCtx.putImageData(aImg, 0, 0);
+    rCtx.putImageData(rImg, 0, 0);
+    const normalCanvas = bakeSobelNormalCanvas(heightField, size, 1.35);
+
+    cachedSoftDimpleCanvases = {
+      albedo: albedoCanvas,
+      normal: normalCanvas,
+      rough: roughCanvas,
+    };
+  }
+
+  return {
+    albedoMap: wrapCyberTex(cachedSoftDimpleCanvases.albedo, true, repeatX, repeatY),
+    normalMap: wrapCyberTex(cachedSoftDimpleCanvases.normal, false, repeatX, repeatY),
+    roughnessMap: wrapCyberTex(cachedSoftDimpleCanvases.rough, false, repeatX, repeatY),
+  };
+}
+
+/**
+ * Clean Rhythmic Synthesizer & Vinyl Micro-Fluted Polymer Texture Set (384px cached):
+ * Smooth parallel diagonal micro-ribs inspired by Teenage Engineering / Nothing tactile knobs.
+ * Silky velvet valleys & glossy rib crests — zero raw metal or rough rock noise!
+ */
+export function createCyberSynthRibTextures(
+  repeatX = 1,
+  repeatY = 1
+): CyberPbrTextureSet {
+  if (!cachedSynthRibCanvases) {
+    const size = 384;
+    const period = 16; // 24 clean diagonal tactile ribs per tile
+    const heightField = new Float32Array(size * size);
+
+    const albedoCanvas = document.createElement('canvas');
+    albedoCanvas.width = size;
+    albedoCanvas.height = size;
+    const aCtx = albedoCanvas.getContext('2d')!;
+    const aImg = aCtx.createImageData(size, size);
+
+    const roughCanvas = document.createElement('canvas');
+    roughCanvas.width = size;
+    roughCanvas.height = size;
+    const rCtx = roughCanvas.getContext('2d')!;
+    const rImg = rCtx.createImageData(size, size);
+
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const idx = y * size + x;
+        const i4 = idx * 4;
+
+        // Smooth sinusoidal 45-degree tactile synth rib + subtle secondary cross-dot modulation
+        const phase = ((x + y) / period) * Math.PI * 2;
+        const rib = Math.cos(phase) * 0.5 + 0.5; // 0..1 smooth wave
+        const subCross = Math.cos(((x - y) / (period * 2)) * Math.PI * 2) * 0.5 + 0.5;
+
+        const h = THREE.MathUtils.clamp(rib * 0.78 + subCross * 0.14, 0, 1);
+        heightField[idx] = h;
+
+        // Clean velvet dark-polymer shading multiplier (196..252)
+        const cVal = Math.round(196 + rib * 48 + subCross * 8);
+        aImg.data[i4] = cVal;
+        aImg.data[i4 + 1] = cVal;
+        aImg.data[i4 + 2] = Math.min(255, cVal + 4);
+        aImg.data[i4 + 3] = 255;
+
+        // Matte velvet valleys (176 ~ 0.69) vs silky satin-gloss rib crests (52 ~ 0.20)
+        const rVal = Math.round(176 - rib * 124);
+        rImg.data[i4] = rVal;
+        rImg.data[i4 + 1] = rVal;
+        rImg.data[i4 + 2] = rVal;
+        rImg.data[i4 + 3] = 255;
+      }
+    }
+
+    aCtx.putImageData(aImg, 0, 0);
+    rCtx.putImageData(rImg, 0, 0);
+    const normalCanvas = bakeSobelNormalCanvas(heightField, size, 1.3);
+
+    cachedSynthRibCanvases = {
+      albedo: albedoCanvas,
+      normal: normalCanvas,
+      rough: roughCanvas,
+    };
+  }
+
+  return {
+    albedoMap: wrapCyberTex(cachedSynthRibCanvases.albedo, true, repeatX, repeatY),
+    normalMap: wrapCyberTex(cachedSynthRibCanvases.normal, false, repeatX, repeatY),
+    roughnessMap: wrapCyberTex(cachedSynthRibCanvases.rough, false, repeatX, repeatY),
+  };
+}
+
+/**
+ * Playful Pop-Cyberpunk Dot-Matrix LED & Glossy Lens Texture Set (512px cached):
+ * Clean molded soft-touch colored polymer shell embedded with crisp circular LED micro-lenses
+ * forming playful equalizer bars & neo-cyber chevrons (Nothing Glyph / Shibuya LED matrix vibe!).
+ */
+export function createCyberPixelMatrixTextures(
+  repeatX = 1,
+  repeatY = 1
+): CyberPbrTextureSet {
+  if (!cachedPixelMatrixCanvases) {
+    const size = 512;
+    const grid = 24; // 24x24 crisp circular LED lens matrix
+    const cellPx = size / grid;
+
+    // Precompute which matrix cells are lit active cyber-glyph LEDs (playful EQ bars + '>>>' chevrons)
+    const activeCells = new Float32Array(grid * grid);
+    const eqHeights = [3, 6, 4, 7, 5, 3, 6, 4];
+    for (let gy = 0; gy < grid; gy++) {
+      for (let gx = 0; gx < grid; gx++) {
+        let glow = 0.22; // soft standby micro-dot glow on all lens cells
+
+        // Playful mini dot-matrix equalizer wave across lower band
+        if (gy >= 14 && gy <= 21) {
+          const barH = eqHeights[gx % eqHeights.length];
+          if (21 - gy < barH && gx % 2 === 0) {
+            glow = 1.0;
+          }
+        }
+
+        // Cute neo-cyber '>>>' boost chevron dots across upper band
+        if (gy >= 3 && gy <= 9) {
+          const dy = Math.abs(gy - 6);
+          const shifted = (gx + dy) % 6;
+          if (shifted === 0 || shifted === 1) {
+            glow = 0.95;
+          }
+        }
+
+        // Clean '+' pixel accents in middle band
+        if (
+          (gy === 11 && (gx % 8 === 3 || gx % 8 === 4 || gx % 8 === 5)) ||
+          ((gy === 10 || gy === 12) && gx % 8 === 4)
+        ) {
+          glow = 0.9;
+        }
+
+        activeCells[gy * grid + gx] = glow;
+      }
+    }
+
+    const heightField = new Float32Array(size * size);
+
+    const albedoCanvas = document.createElement('canvas');
+    albedoCanvas.width = size;
+    albedoCanvas.height = size;
+    const aCtx = albedoCanvas.getContext('2d')!;
+    const aImg = aCtx.createImageData(size, size);
+
+    const roughCanvas = document.createElement('canvas');
+    roughCanvas.width = size;
+    roughCanvas.height = size;
+    const rCtx = roughCanvas.getContext('2d')!;
+    const rImg = rCtx.createImageData(size, size);
+
+    const emissiveCanvas = document.createElement('canvas');
+    emissiveCanvas.width = size;
+    emissiveCanvas.height = size;
+    const eCtx = emissiveCanvas.getContext('2d')!;
+    const eImg = eCtx.createImageData(size, size);
+
+    for (let y = 0; y < size; y++) {
+      const gy = Math.min(grid - 1, Math.floor(y / cellPx));
+      const cy = ((y % cellPx) + 0.5) / cellPx - 0.5;
+      for (let x = 0; x < size; x++) {
+        const gx = Math.min(grid - 1, Math.floor(x / cellPx));
+        const cx = ((x % cellPx) + 0.5) / cellPx - 0.5;
+        const idx = y * size + x;
+        const i4 = idx * 4;
+
+        const dist = Math.hypot(cx, cy);
+        const lensR = 0.31;
+        const cellGlow = activeCells[gy * grid + gx];
+
+        // Smooth recessed ring bezel + convex glossy micro-LED dome lens inside!
+        let lensDome = 0;
+        let bezelRing = 0;
+        if (dist < lensR) {
+          lensDome = Math.cos((dist / lensR) * (Math.PI * 0.5));
+        } else if (dist < lensR + 0.08) {
+          const t = (dist - lensR) / 0.08;
+          bezelRing = Math.sin(t * Math.PI);
+        }
+
+        const h = THREE.MathUtils.clamp(
+          0.62 + lensDome * 0.28 - bezelRing * 0.22,
+          0,
+          1
+        );
+        heightField[idx] = h;
+
+        // Keep base polymer super vibrant and clean (222..255) — zero dark muddy tint!
+        const alb = Math.round(
+          THREE.MathUtils.clamp(236 - bezelRing * 22 + lensDome * 19, 212, 255)
+        );
+        aImg.data[i4] = alb;
+        aImg.data[i4 + 1] = alb;
+        aImg.data[i4 + 2] = alb;
+        aImg.data[i4 + 3] = 255;
+
+        // Glossy acrylic LED dome lenses (24 ~ 0.09) vs soft-touch matte polymer shell (142 ~ 0.56)
+        const rVal = dist < lensR ? Math.round(24 + (1 - lensDome) * 24) : 142;
+        rImg.data[i4] = rVal;
+        rImg.data[i4 + 1] = rVal;
+        rImg.data[i4 + 2] = rVal;
+        rImg.data[i4 + 3] = 255;
+
+        // Crisp circular LED dot emission!
+        const eVal =
+          dist < lensR
+            ? Math.round(THREE.MathUtils.clamp((0.35 + lensDome * 0.65) * cellGlow * 255, 24, 255))
+            : 26;
+        eImg.data[i4] = eVal;
+        eImg.data[i4 + 1] = eVal;
+        eImg.data[i4 + 2] = eVal;
+        eImg.data[i4 + 3] = 255;
+      }
+    }
+
+    aCtx.putImageData(aImg, 0, 0);
+    rCtx.putImageData(rImg, 0, 0);
+    eCtx.putImageData(eImg, 0, 0);
+    const normalCanvas = bakeSobelNormalCanvas(heightField, size, 1.4);
+
+    cachedPixelMatrixCanvases = {
+      albedo: albedoCanvas,
+      normal: normalCanvas,
+      rough: roughCanvas,
+      emissive: emissiveCanvas,
+    };
+  }
+
+  return {
+    albedoMap: wrapCyberTex(cachedPixelMatrixCanvases.albedo, true, repeatX, repeatY),
+    normalMap: wrapCyberTex(cachedPixelMatrixCanvases.normal, false, repeatX, repeatY),
+    roughnessMap: wrapCyberTex(cachedPixelMatrixCanvases.rough, false, repeatX, repeatY),
+    emissiveMap: wrapCyberTex(cachedPixelMatrixCanvases.emissive, true, repeatX, repeatY),
+  };
 }

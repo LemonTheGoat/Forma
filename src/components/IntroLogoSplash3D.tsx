@@ -7,7 +7,12 @@ import {
   buildCmfHardware,
   computeOpticalSurfaceTint,
 } from '../three/buildCmfHardware';
-import { createStudioContactShadowTexture } from '../three/proceduralTextures';
+import {
+  createCyberPixelMatrixTextures,
+  createCyberSoftTouchDimpleTextures,
+  createCyberSynthRibTextures,
+  createStudioContactShadowTexture,
+} from '../three/proceduralTextures';
 import { COLORWAYS, ColorwayId, EarTipSize } from '../types/product';
 import {
   applyStageCameraOffset,
@@ -34,31 +39,46 @@ const COLORWAY_ORDER: ColorwayId[] = ['orange', 'obsidian', 'chalk', 'cobalt'];
 
 const LOGO_THEMES: Record<
   ColorwayId,
-  { name: string; primary: string; dotColor: string; metal: string }
+  {
+    name: string;
+    primary: string;
+    secondary: string;
+    dotColor: string;
+    metal: string;
+    darkTrim: string;
+  }
 > = {
   orange: {
     name: 'Signal Crimson',
-    primary: '#E6192E',
-    dotColor: '#E6192E',
-    metal: '#E6EAF2',
+    primary: '#FF1E42',
+    secondary: '#00F0FF',
+    dotColor: '#FF1E42',
+    metal: '#F2F5FC',
+    darkTrim: '#1A1E2E',
   },
   obsidian: {
     name: 'Smoked Graphite',
-    primary: '#E6192E',
-    dotColor: '#4E5668',
-    metal: '#9FA8BA',
+    primary: '#FF2048',
+    secondary: '#00F0FF',
+    dotColor: '#6E7891',
+    metal: '#353D52',
+    darkTrim: '#141824',
   },
   chalk: {
     name: 'Crystal Frost',
-    primary: '#C8D8EE',
-    dotColor: '#E6E3DC',
-    metal: '#F4F6FA',
+    primary: '#00D8FF',
+    secondary: '#FF2A78',
+    dotColor: '#00D8FF',
+    metal: '#F3F7FF',
+    darkTrim: '#1E2538',
   },
   cobalt: {
     name: 'Cobalt Ice',
-    primary: '#2458FF',
-    dotColor: '#2458FF',
-    metal: '#E2E7F2',
+    primary: '#2E6BFF',
+    secondary: '#00F5D4',
+    dotColor: '#2E6BFF',
+    metal: '#EFF4FC',
+    darkTrim: '#151C30',
   },
 };
 
@@ -88,21 +108,108 @@ function wrapAngle(rad: number): number {
   return Math.atan2(Math.sin(rad), Math.cos(rad));
 }
 
-function createCapsuleShape(w: number, h: number, r: number): THREE.Shape {
+/**
+ * Builds an edgy 45°-slanted cyber-pop polygon whose vertices are smoothly filleted
+ * with quadratic curves so every piece feels sleek, playful, and tactile (never jagged!).
+ */
+function createRoundedPolygonShape(
+  pts: [number, number][],
+  radius: number
+): THREE.Shape {
   const s = new THREE.Shape();
-  const hw = w / 2;
-  const hh = h / 2;
-  const cr = Math.min(r, hw, hh);
-  s.moveTo(-hw + cr, -hh);
-  s.lineTo(hw - cr, -hh);
-  s.quadraticCurveTo(hw, -hh, hw, -hh + cr);
-  s.lineTo(hw, hh - cr);
-  s.quadraticCurveTo(hw, hh, hw - cr, hh);
-  s.lineTo(-hw + cr, hh);
-  s.quadraticCurveTo(-hw, hh, -hw, hh - cr);
-  s.lineTo(-hw, -hh + cr);
-  s.quadraticCurveTo(-hw, -hh, -hw + cr, -hh);
+  const n = pts.length;
+  for (let i = 0; i < n; i++) {
+    const prev = pts[(i - 1 + n) % n];
+    const curr = pts[i];
+    const next = pts[(i + 1) % n];
+
+    const v1x = prev[0] - curr[0];
+    const v1y = prev[1] - curr[1];
+    const len1 = Math.hypot(v1x, v1y) || 1;
+    const v2x = next[0] - curr[0];
+    const v2y = next[1] - curr[1];
+    const len2 = Math.hypot(v2x, v2y) || 1;
+
+    const r = Math.min(radius, len1 * 0.42, len2 * 0.42);
+    const pStartX = curr[0] + (v1x / len1) * r;
+    const pStartY = curr[1] + (v1y / len1) * r;
+    const pEndX = curr[0] + (v2x / len2) * r;
+    const pEndY = curr[1] + (v2y / len2) * r;
+
+    if (i === 0) s.moveTo(pStartX, pStartY);
+    else s.lineTo(pStartX, pStartY);
+    s.quadraticCurveTo(curr[0], curr[1], pEndX, pEndY);
+  }
+  s.closePath();
   return s;
+}
+
+/**
+ * Scales existing smooth UVs without breaking indexed smooth vertex normals!
+ */
+function scaleSmoothUVs(
+  geo: THREE.BufferGeometry,
+  scaleU: number,
+  scaleV = scaleU
+): THREE.BufferGeometry {
+  const uv = geo.getAttribute('uv');
+  if (uv) {
+    for (let i = 0; i < uv.count; i++) {
+      uv.setXY(i, uv.getX(i) * scaleU, uv.getY(i) * scaleV);
+    }
+    uv.needsUpdate = true;
+  }
+  return geo;
+}
+
+function createSmoothCyberRingGeo(
+  outerR: number,
+  innerR: number,
+  depth: number,
+  bevel: number,
+  uvScale = 0.72
+): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  shape.absarc(0, 0, outerR, 0, Math.PI * 2, false);
+  const hole = new THREE.Path();
+  hole.absarc(0, 0, innerR, 0, Math.PI * 2, true);
+  shape.holes.push(hole);
+
+  const ext = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: true,
+    bevelThickness: bevel,
+    bevelSize: bevel * 0.9,
+    bevelSegments: 4,
+    curveSegments: 64,
+  });
+  ext.center();
+  return scaleSmoothUVs(ext, uvScale);
+}
+
+function createSmoothArcBumperGeo(
+  outerR: number,
+  innerR: number,
+  startAng: number,
+  endAng: number,
+  depth: number,
+  bevel: number
+): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  shape.absarc(0, 0, outerR, startAng, endAng, false);
+  shape.absarc(0, 0, innerR, endAng, startAng, true);
+  shape.closePath();
+
+  const ext = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: true,
+    bevelThickness: bevel,
+    bevelSize: bevel,
+    bevelSegments: 4,
+    curveSegments: 28,
+  });
+  ext.translate(0, 0, -depth / 2);
+  return scaleSmoothUVs(ext, 0.85);
 }
 
 export const IntroLogoSplash3D: React.FC<IntroLogoSplash3DProps> = ({
@@ -221,13 +328,18 @@ export const IntroLogoSplash3D: React.FC<IntroLogoSplash3DProps> = ({
     keyLight.shadow.camera.updateProjectionMatrix();
     scene.add(keyLight);
 
-    const accentPoint = new THREE.PointLight(0xe11d2e, 4.0, 22);
+    const accentPoint = new THREE.PointLight(0xff1736, 4.8, 22);
     accentPoint.position.set(-4, -3, 6);
     scene.add(accentPoint);
 
-    const cyanRim = new THREE.DirectionalLight(0x88b4ff, 1.6);
+    const cyanRim = new THREE.DirectionalLight(0x00f0ff, 2.5);
     cyanRim.position.set(-6, 5, -6);
     scene.add(cyanRim);
+
+    // Raking metallic edge kicker to rake across normal-mapped scratches & 45° chamfers
+    const grazeRim = new THREE.DirectionalLight(0xd8e6ff, 1.45);
+    grazeRim.position.set(6.5, -4.5, 3.5);
+    scene.add(grazeRim);
 
     // =========================================================================
     // PRE-WARMED 3D BUDS & CAPSULE HARDWARE RIG (For Zero-Hitch Morph Assembly!)
@@ -295,7 +407,7 @@ export const IntroLogoSplash3D: React.FC<IntroLogoSplash3DProps> = ({
     scene.add(ringGrid);
 
     // =========================================================================
-    // BUILD THE ICONIC 3D "FORMA" GYROSCOPIC SONIC EMBLEM
+    // BUILD THE PLAYFUL POP-CYBERPUNK 3D "FORMA" DESIGNER-TECH EMBLEM
     // =========================================================================
     const logoRoot = new THREE.Group();
     logoRoot.position.y = 0.52;
@@ -303,52 +415,175 @@ export const IntroLogoSplash3D: React.FC<IntroLogoSplash3DProps> = ({
     scene.add(logoRoot);
 
     const initTheme = LOGO_THEMES[liveRef.current.colorwayId];
+    const softDimpleTex = createCyberSoftTouchDimpleTextures(1, 1);
+    const synthRibTex = createCyberSynthRibTextures(1.2, 1.2);
+    const pixelMatrixTex = createCyberPixelMatrixTextures(1, 1);
+
+    // 1. Vibrant Soft-Touch Cyber-Polymer with Embedded Dot-Matrix LED Micro-Lenses!
     const primaryMat = new THREE.MeshPhysicalMaterial({
       color: new THREE.Color(initTheme.primary),
-      roughness: 0.24,
-      metalness: 0.15,
-      clearcoat: 0.75,
-      clearcoatRoughness: 0.18,
+      map: pixelMatrixTex.albedoMap,
+      normalMap: pixelMatrixTex.normalMap,
+      normalScale: new THREE.Vector2(0.52, 0.52),
+      roughnessMap: pixelMatrixTex.roughnessMap,
+      roughness: 0.44,
+      metalness: 0.08,
+      clearcoat: 0.68,
+      clearcoatRoughness: 0.14,
+      iridescence: 0.42,
+      iridescenceIOR: 1.32,
       emissive: new THREE.Color(initTheme.primary),
-      emissiveIntensity: 0.16,
+      emissiveMap: pixelMatrixTex.emissiveMap,
+      emissiveIntensity: 0.92,
     });
 
+    // 2. Silky Molded Soft-Touch Ceramic-Polymer with Tactile Micro-Dimples & Holographic Sheen!
     const metalMat = new THREE.MeshPhysicalMaterial({
       color: new THREE.Color(initTheme.metal),
-      metalness: 0.94,
-      roughness: 0.16,
-      clearcoat: 0.4,
+      map: softDimpleTex.albedoMap,
+      normalMap: softDimpleTex.normalMap,
+      normalScale: new THREE.Vector2(0.48, 0.48),
+      roughnessMap: softDimpleTex.roughnessMap,
+      metalness: 0.12,
+      roughness: 0.46,
+      iridescence: 0.58,
+      iridescenceIOR: 1.36,
+      clearcoat: 0.58,
+      clearcoatRoughness: 0.16,
     });
 
+    // 3. Sleek Velvet Cyber-Midnight Polymer with Rhythmic Synthesizer Micro-Fluting!
     const darkAnodizedMat = new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color('#181B22'),
-      metalness: 0.65,
-      roughness: 0.28,
-      clearcoat: 0.3,
+      color: new THREE.Color(initTheme.darkTrim),
+      map: synthRibTex.albedoMap,
+      normalMap: synthRibTex.normalMap,
+      normalScale: new THREE.Vector2(0.52, 0.52),
+      roughnessMap: synthRibTex.roughnessMap,
+      metalness: 0.14,
+      roughness: 0.52,
+      iridescence: 0.46,
+      iridescenceIOR: 1.34,
+      clearcoat: 0.45,
+      clearcoatRoughness: 0.2,
     });
 
-    // 1. OUTER CNC KNURLED VOLUME-DIAL HALO RING (Transforms into the Capsule Smart Dial!)
+    // 4. Translucent Holographic Jelly-Acrylic Cyber-Shell (Matches clear polycarbonate capsule!)
+    const jellyHoloMat = new THREE.MeshPhysicalMaterial({
+      color: new THREE.Color(initTheme.secondary),
+      transparent: true,
+      opacity: 0.36,
+      roughness: 0.08,
+      metalness: 0.04,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.04,
+      iridescence: 0.9,
+      iridescenceIOR: 1.4,
+      depthWrite: false,
+    });
+
+    const neonTraceMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(initTheme.primary),
+      emissive: new THREE.Color(initTheme.primary),
+      emissiveIntensity: 2.2,
+      roughness: 0.18,
+      metalness: 0.05,
+    });
+
+    const secondaryNeonMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(initTheme.secondary),
+      emissive: new THREE.Color(initTheme.secondary),
+      emissiveIntensity: 2.1,
+      roughness: 0.18,
+      metalness: 0.05,
+    });
+
+    // 1. OUTER SILKY DIMPLED HALO RING + TRANSLUCENT HOLO BUMPERS & SYNTH-EQ PADDLES
     const outerHaloGroup = new THREE.Group();
     logoRoot.add(outerHaloGroup);
 
     const outerTorus = new THREE.Mesh(
-      new THREE.TorusGeometry(2.35, 0.2, 28, 96),
+      createSmoothCyberRingGeo(2.42, 2.14, 0.22, 0.055, 0.85),
       metalMat
     );
     outerHaloGroup.add(outerTorus);
 
-    const notchGeo = new THREE.BoxGeometry(0.08, 0.26, 0.44);
+    // Sleek ribbed cyber-midnight inner liner ring
+    const outerRibLiner = new THREE.Mesh(
+      createSmoothCyberRingGeo(2.15, 2.04, 0.14, 0.032, 0.95),
+      darkAnodizedMat
+    );
+    outerTorus.add(outerRibLiner);
+
+    // 4 Playful Snap-On Translucent Holo-Acrylic Cyber-Bumpers + Neon Pill LEDs
+    for (let q = 0; q < 4; q++) {
+      const midA = Math.PI / 4 + q * (Math.PI / 2);
+      const holoBumper = new THREE.Mesh(
+        createSmoothArcBumperGeo(2.48, 2.09, midA - 0.24, midA + 0.24, 0.3, 0.045),
+        jellyHoloMat
+      );
+      outerTorus.add(holoBumper);
+
+      const ledPill = new THREE.Mesh(
+        new THREE.CapsuleGeometry(0.028, 0.18, 8, 16),
+        q % 2 === 0 ? secondaryNeonMat : neonTraceMat
+      );
+      ledPill.position.set(Math.cos(midA) * 2.28, Math.sin(midA) * 2.28, 0);
+      ledPill.rotation.z = midA;
+      outerTorus.add(ledPill);
+    }
+
+    // Smooth glowing neon light-pipe ring nestled cleanly along the outer rim
+    for (const zSide of [-0.135, 0.135]) {
+      const lightPipe = new THREE.Mesh(
+        new THREE.TorusGeometry(2.28, 0.016, 12, 96),
+        secondaryNeonMat
+      );
+      lightPipe.position.z = zSide;
+      outerTorus.add(lightPipe);
+    }
+
+    // 36 Tactile Micro-Beveled Synthesizer EQ Key-Paddles (Playful 360° Beat Equalizer!)
+    const paddleShape = createRoundedPolygonShape(
+      [
+        [-0.048, -0.15],
+        [0.048, -0.15],
+        [0.048, 0.12],
+        [-0.008, 0.18],
+        [-0.048, 0.15],
+      ],
+      0.022
+    );
+    const notchGeo = new THREE.ExtrudeGeometry(paddleShape, {
+      depth: 0.34,
+      bevelEnabled: true,
+      bevelThickness: 0.026,
+      bevelSize: 0.022,
+      bevelSegments: 3,
+      curveSegments: 16,
+    });
+    notchGeo.center();
+    scaleSmoothUVs(notchGeo, 1.4);
+
     const NOTCH_COUNT = 36;
     const knurlMeshes: THREE.Mesh[] = [];
     for (let i = 0; i < NOTCH_COUNT; i++) {
       const a = (i / NOTCH_COUNT) * Math.PI * 2;
       const isCardinal = i % 9 === 0;
+      const isAccentTick = i % 3 === 0;
       const notch = new THREE.Mesh(
         notchGeo,
-        isCardinal ? primaryMat : darkAnodizedMat
+        isCardinal ? primaryMat : isAccentTick ? metalMat : darkAnodizedMat
       );
-      notch.position.set(Math.cos(a) * 2.52, Math.sin(a) * 2.52, 0);
-      notch.rotation.z = a + Math.PI / 2;
+      notch.position.set(Math.cos(a) * 2.55, Math.sin(a) * 2.55, 0);
+      notch.rotation.z = a - Math.PI / 2;
+      if (isCardinal) {
+        const neonDot = new THREE.Mesh(
+          new THREE.SphereGeometry(0.036, 14, 14),
+          secondaryNeonMat
+        );
+        neonDot.position.set(0, 0.06, 0.2);
+        notch.add(neonDot);
+      }
       notch.userData.basePos = notch.position.clone();
       notch.userData.baseRotZ = notch.rotation.z;
       notch.userData.blastVel = new THREE.Vector3(
@@ -365,76 +600,212 @@ export const IntroLogoSplash3D: React.FC<IntroLogoSplash3DProps> = ({
       knurlMeshes.push(notch);
     }
 
-    // 2. INNER GYROSCOPIC ACOUSTIC WAVE RING
+    // 2. INNER DOT-MATRIX NEON GYRO RING & FLUTED SYNTH PIVOT CAPSULES
     const innerGimbalGroup = new THREE.Group();
     logoRoot.add(innerGimbalGroup);
 
     const innerRing = new THREE.Mesh(
-      new THREE.TorusGeometry(1.74, 0.11, 24, 80),
+      createSmoothCyberRingGeo(1.78, 1.58, 0.16, 0.042, 0.95),
       primaryMat
     );
     innerGimbalGroup.add(innerRing);
 
-    for (const sign of [-1, 1]) {
-      const pin = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.11, 0.11, 0.42, 20),
-        metalMat
+    for (const baseA of [Math.PI / 2, -Math.PI / 2]) {
+      const reticleDot = new THREE.Mesh(
+        new THREE.CapsuleGeometry(0.026, 0.1, 8, 16),
+        secondaryNeonMat
       );
-      pin.rotation.z = Math.PI / 2;
-      pin.position.set(sign * 2.02, 0, 0);
-      innerGimbalGroup.add(pin);
+      reticleDot.rotation.z = Math.PI / 2;
+      reticleDot.position.set(0, Math.sin(baseA) * 1.68, 0.125);
+      innerGimbalGroup.add(reticleDot);
     }
 
-    // 3. CENTER SCULPTED 3D "FORMA" SONIC MONOGRAM ('F' + Bass Resonance Core)
+    for (const sign of [-1, 1]) {
+      const pin = new THREE.Mesh(
+        scaleSmoothUVs(new THREE.CylinderGeometry(0.105, 0.105, 0.42, 28), 2, 1),
+        darkAnodizedMat
+      );
+      pin.rotation.z = Math.PI / 2;
+      pin.position.set(sign * 1.96, 0, 0);
+      innerGimbalGroup.add(pin);
+
+      const pinCap = new THREE.Mesh(
+        new THREE.SphereGeometry(0.068, 18, 18),
+        secondaryNeonMat
+      );
+      pinCap.position.set(sign * 2.15, 0, 0);
+      innerGimbalGroup.add(pinCap);
+    }
+
+    // 3. CENTER PLAYFUL POP-CYBERPUNK "FORMA" MONOGRAM ('F' Keycap Blocks + Holo-Woofer Core!)
     const coreMonogramGroup = new THREE.Group();
     logoRoot.add(coreMonogramGroup);
 
-    const extrudeOpts = {
-      depth: 0.44,
+    const keycapExtrudeOpts = {
+      depth: 0.36,
       bevelEnabled: true,
-      bevelThickness: 0.1,
-      bevelSize: 0.08,
-      bevelSegments: 6,
+      bevelThickness: 0.068,
+      bevelSize: 0.052,
+      bevelSegments: 4, // Luscious, silky tactile designer keycap bevels!
+      curveSegments: 24,
+    };
+
+    const trimExtrudeOpts = {
+      depth: 0.22,
+      bevelEnabled: true,
+      bevelThickness: 0.04,
+      bevelSize: 0.035,
+      bevelSegments: 3,
       curveSegments: 20,
     };
 
+    // A) Left Vertical Neo-Cyber Block (45° cyber-kick foot + smooth filleted corners + soft-touch dimples)
     const leftPillarGeo = new THREE.ExtrudeGeometry(
-      createCapsuleShape(0.42, 1.92, 0.2),
-      extrudeOpts
+      createRoundedPolygonShape(
+        [
+          [-0.21, -0.78],
+          [-0.03, -0.96],
+          [0.21, -0.96],
+          [0.21, 0.96],
+          [-0.05, 0.96],
+          [-0.21, 0.8],
+        ],
+        0.065
+      ),
+      keycapExtrudeOpts
     );
     leftPillarGeo.center();
+    scaleSmoothUVs(leftPillarGeo, 0.95);
     const leftPillar = new THREE.Mesh(leftPillarGeo, metalMat);
     leftPillar.position.set(-0.56, 0, 0);
     leftPillar.userData.explodeDir = new THREE.Vector3(-1.1, 0.15, 0.35);
     leftPillar.userData.targetBud = 'L';
 
+    const leftRibTrimGeo = new THREE.ExtrudeGeometry(
+      createRoundedPolygonShape(
+        [
+          [-0.24, -0.81],
+          [-0.04, -1.0],
+          [0.24, -1.0],
+          [0.24, 1.0],
+          [-0.06, 1.0],
+          [-0.24, 0.82],
+        ],
+        0.07
+      ),
+      trimExtrudeOpts
+    );
+    leftRibTrimGeo.center();
+    scaleSmoothUVs(leftRibTrimGeo, 1.1);
+    const leftRibTrim = new THREE.Mesh(leftRibTrimGeo, darkAnodizedMat);
+    leftRibTrim.position.z = -0.09;
+    leftPillar.add(leftRibTrim);
+
+    // Cute glowing neon light-pill inlaid cleanly on the front face
+    const leftGlyphBar = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.028, 1.15, 10, 20),
+      secondaryNeonMat
+    );
+    leftGlyphBar.position.set(-0.02, 0.02, 0.235);
+    leftPillar.add(leftGlyphBar);
+
+    // B) Top Swept Cyber-Pop Bar (Snappy 45° wing slant with smooth rounded keycap edges + dot-matrix LEDs!)
     const topBarGeo = new THREE.ExtrudeGeometry(
-      createCapsuleShape(1.18, 0.42, 0.2),
-      extrudeOpts
+      createRoundedPolygonShape(
+        [
+          [-0.59, -0.2],
+          [0.39, -0.2],
+          [0.61, 0.2],
+          [-0.47, 0.2],
+          [-0.59, 0.08],
+        ],
+        0.065
+      ),
+      keycapExtrudeOpts
     );
     topBarGeo.center();
+    scaleSmoothUVs(topBarGeo, 0.95);
     const topBar = new THREE.Mesh(topBarGeo, primaryMat);
-    topBar.position.set(0.24, 0.68, 0.06);
+    topBar.position.set(0.26, 0.69, 0.06);
     topBar.userData.explodeDir = new THREE.Vector3(0.85, 1.05, 0.5);
     topBar.userData.targetBud = 'R';
 
+    const topHoloCapGeo = new THREE.ExtrudeGeometry(
+      createRoundedPolygonShape(
+        [
+          [-0.62, -0.23],
+          [0.41, -0.23],
+          [0.64, 0.23],
+          [-0.49, 0.23],
+          [-0.62, 0.1],
+        ],
+        0.075
+      ),
+      trimExtrudeOpts
+    );
+    topHoloCapGeo.center();
+    const topHoloCap = new THREE.Mesh(topHoloCapGeo, darkAnodizedMat);
+    topHoloCap.position.z = -0.09;
+    topBar.add(topHoloCap);
+
+    // C) Mid Tactile Keycap Block (45° angled cyber-chevron end + soft-touch dimples + twin neon LED dots)
     const midBarGeo = new THREE.ExtrudeGeometry(
-      createCapsuleShape(0.78, 0.38, 0.18),
-      extrudeOpts
+      createRoundedPolygonShape(
+        [
+          [-0.4, -0.18],
+          [0.26, -0.18],
+          [0.41, 0.0],
+          [0.26, 0.18],
+          [-0.4, 0.18],
+        ],
+        0.06
+      ),
+      keycapExtrudeOpts
     );
     midBarGeo.center();
+    scaleSmoothUVs(midBarGeo, 0.98);
     const midBar = new THREE.Mesh(midBarGeo, metalMat);
-    midBar.position.set(0.05, 0.02, 0.04);
+    midBar.position.set(0.06, 0.02, 0.04);
     midBar.userData.explodeDir = new THREE.Vector3(-0.45, 0.45, 0.75);
     midBar.userData.targetBud = 'L';
 
+    for (const dx of [-0.14, 0.04]) {
+      const pipDot = new THREE.Mesh(
+        new THREE.SphereGeometry(0.042, 16, 16),
+        dx < 0 ? neonTraceMat : secondaryNeonMat
+      );
+      pipDot.position.set(dx, 0, 0.235);
+      midBar.add(pipDot);
+    }
+
+    // D) Playful Holo-Capsule Bass Woofer Orb (Dot-Matrix Core + Translucent Jelly Dome + Orbiting Neon Hoops!)
     const bassOrb = new THREE.Mesh(
-      new THREE.SphereGeometry(0.33, 32, 32),
+      scaleSmoothUVs(new THREE.SphereGeometry(0.28, 36, 36), 1.6, 1.6),
       primaryMat
     );
-    bassOrb.position.set(0.52, -0.64, 0.08);
+    bassOrb.position.set(0.52, -0.63, 0.08);
     bassOrb.userData.explodeDir = new THREE.Vector3(1.05, -0.85, 0.65);
     bassOrb.userData.targetBud = 'R';
+
+    const bassJellyShell = new THREE.Mesh(
+      new THREE.SphereGeometry(0.35, 36, 36),
+      jellyHoloMat
+    );
+    bassOrb.add(bassJellyShell);
+
+    const reactorCageA = new THREE.Mesh(
+      new THREE.TorusGeometry(0.41, 0.024, 16, 64),
+      secondaryNeonMat
+    );
+    reactorCageA.rotation.set(0.65, 0.35, 0);
+    bassOrb.add(reactorCageA);
+
+    const reactorCageB = new THREE.Mesh(
+      scaleSmoothUVs(new THREE.TorusGeometry(0.45, 0.028, 16, 64), 3, 1),
+      darkAnodizedMat
+    );
+    reactorCageB.rotation.set(-0.55, 0.4, Math.PI / 3);
+    bassOrb.add(reactorCageB);
 
     const monogramParts = [leftPillar, topBar, midBar, bassOrb];
     for (const part of monogramParts) {
@@ -448,7 +819,7 @@ export const IntroLogoSplash3D: React.FC<IntroLogoSplash3DProps> = ({
     );
     logoRoot.add(hitSphere);
 
-    // 4. ORBITING PLAYFUL MAGNETIC SOUND SATELLITES
+    // 4. ORBITING PLAYFUL CYBER-CHARMS (Mini Neon Donuts, Rounded Keycap Cubes & Holo-Pills!)
     interface Satellite {
       mesh: THREE.Mesh;
       baseScale: number;
@@ -457,6 +828,7 @@ export const IntroLogoSplash3D: React.FC<IntroLogoSplash3DProps> = ({
       phase: number;
       tiltX: number;
       tiltZ: number;
+      tumbleSpeed: THREE.Vector3;
       scatterOffset: THREE.Vector3;
       scatterVel: THREE.Vector3;
       launchStartWorld: THREE.Vector3;
@@ -466,29 +838,71 @@ export const IntroLogoSplash3D: React.FC<IntroLogoSplash3DProps> = ({
     satGroup.position.y = 0.52;
     scene.add(satGroup);
 
+    const charmDonutGeo = scaleSmoothUVs(
+      new THREE.TorusGeometry(0.105, 0.044, 18, 36),
+      1.8,
+      1.8
+    );
+    const charmKeycapGeo = new THREE.ExtrudeGeometry(
+      createRoundedPolygonShape(
+        [
+          [-0.095, -0.095],
+          [0.095, -0.095],
+          [0.095, 0.095],
+          [-0.095, 0.095],
+        ],
+        0.036
+      ),
+      {
+        depth: 0.11,
+        bevelEnabled: true,
+        bevelThickness: 0.035,
+        bevelSize: 0.03,
+        bevelSegments: 3,
+        curveSegments: 16,
+      }
+    );
+    charmKeycapGeo.center();
+    scaleSmoothUVs(charmKeycapGeo, 2.2);
+
+    const charmPillGeo = scaleSmoothUVs(
+      new THREE.CapsuleGeometry(0.064, 0.11, 12, 24),
+      1.6,
+      1.6
+    );
+    const charmGeos = [charmDonutGeo, charmKeycapGeo, charmPillGeo];
+
     for (let i = 0; i < 14; i++) {
-      const isAccent = i % 2 === 0;
-      const radius = isAccent ? 0.13 + (i % 3) * 0.035 : 0.1;
-      const m = new THREE.Mesh(
-        new THREE.SphereGeometry(radius, 20, 20),
-        isAccent ? primaryMat : metalMat
-      );
+      const matChoice =
+        i % 4 === 0
+          ? primaryMat
+          : i % 4 === 1
+          ? metalMat
+          : i % 4 === 2
+          ? secondaryNeonMat
+          : darkAnodizedMat;
+      const m = new THREE.Mesh(charmGeos[i % charmGeos.length], matChoice);
       satGroup.add(m);
       satellites.push({
         mesh: m,
-        baseScale: 1,
+        baseScale: 0.92 + (i % 3) * 0.15,
         orbitRadius: 3.15 + (i % 4) * 0.38,
         orbitSpeed: (0.45 + (i % 5) * 0.14) * (i % 2 === 0 ? 1 : -1),
         phase: (i / 14) * Math.PI * 2,
         tiltX: (i - 7) * 0.22,
         tiltZ: Math.sin(i * 1.7) * 0.65,
+        tumbleSpeed: new THREE.Vector3(
+          (i % 2 === 0 ? 1 : -1) * (0.9 + (i % 3) * 0.4),
+          1.1 + (i % 4) * 0.35,
+          (i % 3 === 0 ? -1 : 1) * 0.75
+        ),
         scatterOffset: new THREE.Vector3(),
         scatterVel: new THREE.Vector3(),
         launchStartWorld: new THREE.Vector3(),
       });
     }
 
-    // 5. EXPANDING 3D BOOP SHOCKWAVE RINGS + BURST CONFETTI PARTICLES
+    // 5. EXPANDING SMOOTH NEON BOOP SHOCKWAVE RINGS + PLAYFUL CONFETTI CHARMS
     interface Shockwave {
       mesh: THREE.Mesh;
       age: number;
@@ -503,9 +917,9 @@ export const IntroLogoSplash3D: React.FC<IntroLogoSplash3DProps> = ({
     }
     const burstParticles: BurstParticle[] = [];
     const burstGeos = [
-      new THREE.OctahedronGeometry(0.13, 0),
-      new THREE.TorusGeometry(0.11, 0.038, 10, 20),
-      new THREE.BoxGeometry(0.15, 0.15, 0.15),
+      new THREE.TorusGeometry(0.11, 0.04, 14, 28),
+      new THREE.CapsuleGeometry(0.055, 0.09, 10, 18),
+      charmKeycapGeo,
     ];
 
     const spawnBoopEffects = () => {
@@ -515,7 +929,7 @@ export const IntroLogoSplash3D: React.FC<IntroLogoSplash3DProps> = ({
         opacity: 0.9,
       });
       const ringMesh = new THREE.Mesh(
-        new THREE.TorusGeometry(1.1, 0.045, 12, 64),
+        new THREE.TorusGeometry(1.12, 0.04, 16, 72),
         ringMat
       );
       ringMesh.position.y = logoRoot.position.y;
@@ -525,7 +939,12 @@ export const IntroLogoSplash3D: React.FC<IntroLogoSplash3DProps> = ({
 
       for (let i = 0; i < 18; i++) {
         const geo = burstGeos[i % burstGeos.length];
-        const mat = i % 3 === 0 ? metalMat : primaryMat;
+        const mat =
+          i % 3 === 0
+            ? secondaryNeonMat
+            : i % 3 === 1
+            ? metalMat
+            : primaryMat;
         const p = new THREE.Mesh(geo, mat);
         p.position.set(
           (Math.random() - 0.5) * 0.6,
@@ -873,7 +1292,10 @@ export const IntroLogoSplash3D: React.FC<IntroLogoSplash3DProps> = ({
     // =========================================================================
     const clock = new THREE.Clock();
     const targetPrimary = new THREE.Color();
+    const targetSecondary = new THREE.Color();
     const targetMetal = new THREE.Color();
+    const targetDarkTrim = new THREE.Color();
+    const studioRimColor = new THREE.Color(0x88b4ff);
     const targetShellColor = new THREE.Color();
     const targetCaseSurface = new THREE.Color();
     const targetCaseAttenuation = new THREE.Color();
@@ -957,12 +1379,23 @@ export const IntroLogoSplash3D: React.FC<IntroLogoSplash3DProps> = ({
       const theme = LOGO_THEMES[st.colorwayId];
       const cw = COLORWAYS[st.colorwayId];
       targetPrimary.set(theme.primary);
+      targetSecondary.set(theme.secondary);
       targetMetal.set(theme.metal);
+      targetDarkTrim.set(theme.darkTrim);
       const cLerp = 1 - Math.exp(-8 * dt);
       primaryMat.color.lerp(targetPrimary, cLerp);
       primaryMat.emissive.lerp(targetPrimary, cLerp);
+      neonTraceMat.color.lerp(targetPrimary, cLerp);
+      neonTraceMat.emissive.lerp(targetPrimary, cLerp);
+      secondaryNeonMat.color.lerp(targetSecondary, cLerp);
+      secondaryNeonMat.emissive.lerp(targetSecondary, cLerp);
+      jellyHoloMat.color.lerp(targetSecondary, cLerp);
       metalMat.color.lerp(targetMetal, cLerp);
+      darkAnodizedMat.color.lerp(targetDarkTrim, cLerp);
       forceMoteAccentMat.color.copy(primaryMat.color);
+      if (!st.isLaunching) {
+        cyanRim.color.lerp(targetSecondary, cLerp);
+      }
 
       targetShellColor.set(cw.shellHex);
       targetCaseSurface.copy(computeOpticalSurfaceTint(cw.caseClearHex));
@@ -1109,7 +1542,7 @@ export const IntroLogoSplash3D: React.FC<IntroLogoSplash3DProps> = ({
           part.position.copy(base).addScaledVector(dir, st.hoverExplode * 0.75);
         }
 
-        // Signature Bass Resonance Orb Heartbeat + Beat Emissive Flash
+        // Signature Faceted Cyber-Reactor Core Heartbeat + Exoskeleton Spin + Plasma Flash
         const orbScale =
           1 +
           (musicLive
@@ -1117,10 +1550,16 @@ export const IntroLogoSplash3D: React.FC<IntroLogoSplash3DProps> = ({
             : Math.sin(t * 5.2) * 0.1) +
           st.hoverExplode * 0.15;
         bassOrb.scale.setScalar(orbScale);
+        reactorCageA.rotation.z += dt * (1.5 + (musicLive ? telemetry.bassEnergy * 3.2 : 0));
+        reactorCageB.rotation.x -= dt * (1.9 + (musicLive ? telemetry.highEnergy * 2.8 : 0));
         primaryMat.emissiveIntensity =
-          0.16 + (musicLive ? beatKick * 0.45 + telemetry.bassEnergy * 0.24 : 0);
+          0.95 + (musicLive ? beatKick * 1.15 + telemetry.bassEnergy * 0.65 : Math.sin(t * 3.4) * 0.14);
+        neonTraceMat.emissiveIntensity =
+          2.25 + (musicLive ? beatKick * 1.6 + telemetry.bassEnergy * 0.8 : Math.sin(t * 4.1) * 0.25);
+        secondaryNeonMat.emissiveIntensity =
+          2.0 + (musicLive ? beatSnare * 1.5 + telemetry.highEnergy * 0.9 : Math.cos(t * 3.7) * 0.25);
         accentPoint.intensity =
-          4.0 + (musicLive ? beatKick * 3.0 + telemetry.bassEnergy * 1.6 : 0);
+          4.8 + (musicLive ? beatKick * 3.2 + telemetry.bassEnergy * 1.8 : 0);
 
         // 36 Outer CNC Knurl Notches -> Live 360-Degree 3D Spectrum Analyzer when Music Plays!
         for (let i = 0; i < knurlMeshes.length; i++) {
@@ -1169,7 +1608,12 @@ export const IntroLogoSplash3D: React.FC<IntroLogoSplash3DProps> = ({
             (oy + sat.scatterOffset.y) * entranceEase,
             oz + sat.scatterOffset.z
           );
-          sat.mesh.scale.setScalar(1 + (musicLive ? beatKick * 0.28 : 0));
+          sat.mesh.rotation.x += sat.tumbleSpeed.x * dt;
+          sat.mesh.rotation.y += sat.tumbleSpeed.y * dt;
+          sat.mesh.rotation.z += sat.tumbleSpeed.z * dt;
+          sat.mesh.scale.setScalar(
+            sat.baseScale * (1 + (musicLive ? beatKick * 0.28 : 0))
+          );
         }
       } else {
         // =====================================================================
@@ -1214,12 +1658,14 @@ export const IntroLogoSplash3D: React.FC<IntroLogoSplash3DProps> = ({
         ambientLight.intensity = THREE.MathUtils.lerp(0.4, 0.35, lightT);
         keyLight.intensity = THREE.MathUtils.lerp(2.5, 2.2, lightT);
         keyLight.position.lerpVectors(startKeyPos, endKeyPos, lightT);
-        cyanRim.intensity = THREE.MathUtils.lerp(1.6, 1.35, lightT);
+        cyanRim.intensity = THREE.MathUtils.lerp(2.5, 1.35, lightT);
+        cyanRim.color.lerpColors(targetSecondary, studioRimColor, lightT);
         cyanRim.position.lerpVectors(startRimPos, endRimPos, lightT);
+        grazeRim.intensity = THREE.MathUtils.lerp(1.45, 0, lightT);
         // Telekinetic Force flash spike during initial explosion!
         const forceFlash = Math.sin(rangeEase(p, 0.0, 0.28) * Math.PI) * 3.5;
         accentPoint.intensity =
-          THREE.MathUtils.lerp(4.0, 1.4, lightT) + forceFlash;
+          THREE.MathUtils.lerp(4.8, 1.4, lightT) + forceFlash;
         accentPoint.position.lerpVectors(startAccentPos, endAccentPos, lightT);
         renderer.toneMappingExposure = THREE.MathUtils.lerp(1.2, 1.12, lightT);
         scene.environmentIntensity = THREE.MathUtils.lerp(1.05, 1.15, lightT);
@@ -1567,6 +2013,18 @@ export const IntroLogoSplash3D: React.FC<IntroLogoSplash3DProps> = ({
       });
       contactShadowMat.map?.dispose();
       contactShadowMat.dispose();
+      for (const texSet of [softDimpleTex, synthRibTex, pixelMatrixTex]) {
+        texSet.albedoMap.dispose();
+        texSet.normalMap.dispose();
+        texSet.roughnessMap.dispose();
+        texSet.emissiveMap?.dispose();
+      }
+      primaryMat.dispose();
+      metalMat.dispose();
+      darkAnodizedMat.dispose();
+      jellyHoloMat.dispose();
+      neonTraceMat.dispose();
+      secondaryNeonMat.dispose();
       forceMoteGeo.dispose();
       forceMoteAccentMat.dispose();
       forceMoteWhiteMat.dispose();
@@ -1620,12 +2078,16 @@ export const IntroLogoSplash3D: React.FC<IntroLogoSplash3DProps> = ({
           <motion.span
             initial={{ opacity: 0, letterSpacing: '0.55em', scale: 0.94 }}
             animate={{
-              opacity: isLaunching ? 0 : 0.035,
+              opacity: isLaunching ? 0 : 0.13,
               letterSpacing: isLaunching ? '0.62em' : '0.36em',
               scale: isLaunching ? 1.06 : 1,
             }}
             transition={{ duration: isLaunching ? 0.55 : 1.4, ease: 'easeOut' }}
             className="text-[17vw] font-bold font-mono text-white leading-none tracking-[0.36em] pl-[0.36em]"
+            style={{
+              WebkitTextStroke: '1px rgba(255, 255, 255, 0.28)',
+              textShadow: `0 0 64px ${currentTheme.primary}40`,
+            }}
           >
             FORMA
           </motion.span>
@@ -1643,7 +2105,7 @@ export const IntroLogoSplash3D: React.FC<IntroLogoSplash3DProps> = ({
         className="relative z-20 pointer-events-none w-full px-8 sm:px-14 pt-8 sm:pt-10 flex items-start justify-between"
       >
         <div className="flex flex-col gap-1">
-          <span className="font-mono text-[10px] tracking-[0.42em] uppercase text-white/40">
+          <span className="font-mono text-[10px] tracking-[0.42em] uppercase text-white/65">
             FORMA // ACOUSTIC OBJECTS
           </span>
           <span className="font-mono text-[10px] tracking-[0.28em] text-white/20">

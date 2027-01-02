@@ -26,10 +26,24 @@ export const FormaMark: React.FC<{ color: string; className?: string }> = ({
   className = 'w-5 h-5',
 }) => (
   <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
-    <rect x="5" y="3.5" width="3.2" height="17" fill="#E9ECF2" />
-    <rect x="9.6" y="3.5" width="9.4" height="3.2" fill={color} />
-    <rect x="9.6" y="10" width="6" height="3" fill="#E9ECF2" />
-    <circle cx="16.4" cy="17.6" r="2.4" fill={color} />
+    {/* Playful 45°-slanted cyber-keycap spine with soft rounded fillets */}
+    <path
+      d="M4.6 5.4 L6.1 3.7 Q6.4 3.5 6.8 3.5 L8.0 3.5 Q8.5 3.5 8.5 4.0 L8.5 20.0 Q8.5 20.5 8.0 20.5 L6.6 20.5 Q6.2 20.5 5.9 20.2 L4.6 18.8 Q4.4 18.5 4.4 18.1 L4.4 6.0 Q4.4 5.6 4.6 5.4 Z"
+      fill="#EEF2FA"
+    />
+    {/* Swept cyber-pop top bar */}
+    <path
+      d="M10.2 3.5 L19.4 3.5 Q20.1 3.5 19.7 4.1 L17.9 6.5 Q17.6 6.8 17.2 6.8 L10.2 6.8 Q9.7 6.8 9.7 6.3 L9.7 4.0 Q9.7 3.5 10.2 3.5 Z"
+      fill={color}
+    />
+    {/* Tactile angled mid keycap bar */}
+    <path
+      d="M10.2 9.8 L15.1 9.8 Q15.5 9.8 15.8 10.1 L16.7 11.0 Q17.0 11.3 16.7 11.6 L15.8 12.5 Q15.5 12.8 15.1 12.8 L10.2 12.8 Q9.7 12.8 9.7 12.3 L9.7 10.3 Q9.7 9.8 10.2 9.8 Z"
+      fill="#EEF2FA"
+    />
+    {/* Playful holo-ringed bass orb */}
+    <circle cx="16.3" cy="17.5" r="2.1" fill={color} />
+    <circle cx="16.3" cy="17.5" r="3.0" fill="none" stroke={color} strokeOpacity="0.45" strokeWidth="0.9" />
   </svg>
 );
 
